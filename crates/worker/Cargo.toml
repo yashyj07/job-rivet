@@ -1,0 +1,9 @@
+[package]
+name = "job-worker"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+job-core = { path = "../core" }
+tokio.workspace = true
+tracing.workspace = true

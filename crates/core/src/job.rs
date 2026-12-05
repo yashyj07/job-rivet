@@ -1,0 +1,82 @@
+use chrono::{DateTime, Utc};
+use serde_json::Value;
+use uuid::Uuid;
+
+#[derive(sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "UPPERCASE")]
+pub enum JobStatus {
+    Pending,
+    Running,
+    Succeeded,
+    Failed,
+}
+
+#[derive(sqlx::Type)]
+#[sqlx(transparent)]
+pub struct JobId(Uuid);
+
+pub struct NewJob {
+    job_type: String,
+    payload: Value,
+    max_attempts: u32,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct Job {
+    id: JobId,
+    job_type: String,
+    payload: Value,
+    status: JobStatus,
+    attempts: i32,
+    max_attempts: i32,
+    available_at: DateTime<Utc>,
+    locked_by: Option<String>,
+    locked_until: Option<DateTime<Utc>>,
+    last_error: Option<String>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    started_at: Option<DateTime<Utc>>,
+    completed_at: Option<DateTime<Utc>>,
+}
+
+impl JobId {
+    pub fn new() -> Self {
+        Self(Uuid::now_v7())
+    }
+
+    pub fn as_uuid(&self) -> Uuid {
+        self.0
+    }
+}
+
+impl NewJob {
+    pub fn new(job_type: String, payload: Value, max_attempts: u32) -> Self {
+        Self {
+            job_type,
+            payload,
+            max_attempts,
+        }
+    }
+
+    pub fn get_job_type(&self) -> &str {
+        &self.job_type
+    }
+
+    pub fn get_payload(&self) -> &Value {
+        &self.payload
+    }
+
+    pub fn get_max_attempts(&self) -> u32 {
+        self.max_attempts
+    }
+}
+
+impl Job {
+    pub fn get_job_id(&self) -> &JobId {
+        &self.id
+    }
+
+    pub fn get_job_type(&self) -> &str {
+        &self.job_type
+    }
+}

@@ -1,40 +1,16 @@
+mod handlers;
 mod state;
 
 use axum::{
-    Json, Router,
-    extract::{Path, State},
+    Router,
     routing::{get, post},
 };
 use job_storage::create_pool;
-use serde::Deserialize;
 
-use crate::state::AppState;
-
-#[derive(Deserialize)]
-struct CreatJobRequest {
-    job_type: String,
-    payload: serde_json::Value,
-    max_attempts: u32,
-}
-
-async fn health(State(state): State<AppState>) -> String {
-    match sqlx::query("SELECT 1").execute(&state.db).await {
-        Ok(_) => "API and database are healthy".to_string(),
-        Err(_) => "Database connection failed".to_string(),
-    }
-}
-
-async fn create_job(Json(request): Json<CreatJobRequest>) -> String {
-    format!("Received job: {}\n", request.job_type)
-}
-
-async fn get_job(Path(id): Path<String>) -> String {
-    format!("Requested job id: {id}")
-}
-
-async fn root() -> &'static str {
-    "JobRivet API is running!"
-}
+use crate::{
+    handlers::{create_job, health, root},
+    state::AppState,
+};
 
 #[tokio::main]
 async fn main() {
@@ -50,7 +26,6 @@ async fn main() {
 
     let app = Router::new()
         .route("/", get(root))
-        .route("/jobs/{id}", get(get_job))
         .route("/jobs", post(create_job))
         .route("/health", get(health))
         .with_state(state);

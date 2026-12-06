@@ -1,5 +1,7 @@
 use job_core::job::{JobId, JobStatus, NewJob};
-use job_storage::job::{claim_next_job, get_job_by_id, get_jobs_by_status, insert_job};
+use job_storage::job::{
+    claim_next_job, get_job_by_id, get_jobs_by_status, insert_job, mark_job_succeeded,
+};
 use serde_json::json;
 use sqlx::PgPool;
 use sqlx::types::Uuid;
@@ -124,4 +126,40 @@ async fn test_claim_next_job(pool: PgPool) {
     let second_claim = claim_next_job(&pool, "worker-2", 60).await.unwrap();
 
     assert!(second_claim.is_none());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_mark_job_succeeded(pool: PgPool) {
+    let new_job = NewJob::new(
+        "SEND_EMAIL".to_string(),
+        json!({
+            "to": "test@example.com"
+        }),
+        3,
+    );
+
+    let job_id = insert_job(&pool, &new_job).await.unwrap();
+
+    // Claim the job first.
+    let claimed_job = claim_next_job(&pool, "worker-1", 60)
+        .await
+        .unwrap()
+        .expect("Job should be claimed");
+
+    assert_eq!(claimed_job.get_id().as_uuid(), job_id.as_uuid());
+
+    // Mark it successful.
+    let updated = mark_job_succeeded(&pool, &job_id, "worker-1")
+        .await
+        .unwrap();
+
+    assert!(updated);
+
+    // Verify final state.
+    let job = get_job_by_id(&pool, &job_id).await.unwrap().unwrap();
+
+    assert!(matches!(job.get_status(), JobStatus::Succeeded));
+    assert!(job.get_completed_at().is_some());
+    assert!(job.get_locked_by().is_none());
+    assert!(job.get_locked_until().is_none());
 }

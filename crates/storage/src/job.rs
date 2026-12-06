@@ -54,7 +54,7 @@ pub async fn get_jobs_by_status(
     job_status: JobStatus,
     limit: i64,
 ) -> Result<Vec<Job>, sqlx::Error> {
-    sqlx::query_as::<_, Job>(
+    sqlx::query_as(
         r#"
             SELECT
                 id,
@@ -131,4 +131,31 @@ pub async fn claim_next_job(
     .bind(lease_seconds)
     .fetch_optional(pool)
     .await
+}
+
+pub async fn mark_job_succeeded(
+    pool: &PgPool,
+    job_id: &JobId,
+    worker_id: &str,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(
+        r#"
+            UPDATE jobs
+            SET
+                status = 'SUCCEEDED',
+                locked_by = NULL,
+                locked_until = NULL,
+                updated_at = NOW(),
+                completed_at = NOW()
+            WHERE id = $1
+            AND locked_by = $2
+            AND status = 'RUNNING'
+        "#,
+    )
+    .bind(job_id)
+    .bind(worker_id)
+    .execute(pool)
+    .await?;
+
+    Ok(result.rows_affected() == 1)
 }

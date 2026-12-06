@@ -95,4 +95,7 @@ impl Job {
     pub fn get_locked_until(&self) -> Option<DateTime<Utc>> {
         self.locked_until
     }
+    pub fn get_completed_at(&self) -> Option<DateTime<Utc>> {
+        self.completed_at
+    }
 }

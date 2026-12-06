@@ -1,5 +1,5 @@
-use job_core::job::{JobId, NewJob};
-use job_storage::job::{get_job_by_id, insert_job};
+use job_core::job::{JobId, JobStatus, NewJob};
+use job_storage::job::{get_job_by_id, get_jobs_by_status, insert_job};
 use serde_json::json;
 use sqlx::PgPool;
 use sqlx::types::Uuid;
@@ -63,4 +63,37 @@ async fn test_get_nonexistent_job(pool: PgPool) {
     assert!(result.is_none());
 
     pool.close().await;
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_get_jobs_by_status(pool: PgPool) {
+    let jobs = vec![
+        NewJob::new(
+            "SEND_EMAIL".to_string(),
+            json!({"to": "user1@example.com"}),
+            3,
+        ),
+        NewJob::new("GENERATE_REPORT".to_string(), json!({"report_id": 1}), 3),
+        NewJob::new(
+            "SEND_EMAIL".to_string(),
+            json!({"to": "test@example.com"}),
+            3,
+        ),
+    ];
+
+    for job in &jobs {
+        insert_job(&pool, job).await.unwrap();
+    }
+
+    let result = get_jobs_by_status(&pool, JobStatus::Pending, 10)
+        .await
+        .unwrap();
+
+    assert_eq!(result.len(), 3);
+
+    assert!(
+        result
+            .iter()
+            .all(|job| job.get_gob_status() == &JobStatus::Pending)
+    );
 }

@@ -1,4 +1,6 @@
-use job_core::job::{Job, JobId, NewJob};
+use std::result;
+
+use job_core::job::{Job, JobId, JobStatus, NewJob};
 use sqlx::PgPool;
 
 pub async fn insert_job(pool: &PgPool, new_job: &NewJob) -> Result<JobId, sqlx::Error> {
@@ -20,7 +22,7 @@ pub async fn insert_job(pool: &PgPool, new_job: &NewJob) -> Result<JobId, sqlx::
 }
 
 pub async fn get_job_by_id(pool: &PgPool, job_id: &JobId) -> Result<Option<Job>, sqlx::Error> {
-    let result = sqlx::query_as::<_, Job>(
+    sqlx::query_as::<_, Job>(
         r#"
             SELECT
                 id,
@@ -44,7 +46,39 @@ pub async fn get_job_by_id(pool: &PgPool, job_id: &JobId) -> Result<Option<Job>,
     )
     .bind(job_id.as_uuid())
     .fetch_optional(pool)
-    .await?;
+    .await
+}
 
-    Ok(result)
+pub async fn get_jobs_by_status(
+    pool: &PgPool,
+    job_status: JobStatus,
+    limit: i64,
+) -> Result<Vec<Job>, sqlx::Error> {
+    sqlx::query_as::<_, Job>(
+        r#"
+            SELECT
+                id,
+                job_type,
+                payload,
+                status,
+                attempts,
+                max_attempts,
+                available_at,
+                locked_by,
+                locked_until,
+                last_error,
+                created_at,
+                updated_at,
+                started_at,
+                completed_at
+            FROM jobs
+            WHERE status = $1
+            ORDER BY id ASC
+            LIMIT $2
+        "#,
+    )
+    .bind(job_status)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
 }

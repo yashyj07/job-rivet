@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
 
-#[derive(sqlx::Type)]
+#[derive(sqlx::Type, Debug, PartialEq)]
 #[sqlx(type_name = "text", rename_all = "UPPERCASE")]
 pub enum JobStatus {
     Pending,
@@ -78,5 +78,9 @@ impl Job {
 
     pub fn get_job_type(&self) -> &str {
         &self.job_type
+    }
+
+    pub fn get_gob_status(&self) -> &JobStatus {
+        &self.status
     }
 }

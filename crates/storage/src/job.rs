@@ -82,3 +82,53 @@ pub async fn get_jobs_by_status(
     .fetch_all(pool)
     .await
 }
+
+pub async fn claim_next_job(
+    pool: &PgPool,
+    worker_id: &str,
+    lease_seconds: i32,
+) -> Result<Option<Job>, sqlx::Error> {
+    sqlx::query_as(
+        r#"
+            WITH next_job AS (
+                SELECT id
+                FROM jobs
+                WHERE status = 'PENDING'
+                  AND available_at <= NOW()
+                  AND attempts < max_attempts
+                ORDER BY available_at ASC, id ASC
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE jobs
+            SET
+                status = 'RUNNING',
+                attempts = attempts + 1,
+                locked_by = $1,
+                locked_until = NOW() + make_interval(secs => $2),
+                started_at = COALESCE(started_at, NOW()),
+                updated_at = NOW()
+            FROM next_job
+            WHERE jobs.id = next_job.id
+            RETURNING
+                jobs.id,
+                jobs.job_type,
+                jobs.payload,
+                jobs.status,
+                jobs.attempts,
+                jobs.max_attempts,
+                jobs.available_at,
+                jobs.locked_by,
+                jobs.locked_until,
+                jobs.last_error,
+                jobs.created_at,
+                jobs.updated_at,
+                jobs.started_at,
+                jobs.completed_at;
+        "#,
+    )
+    .bind(worker_id)
+    .bind(lease_seconds)
+    .fetch_optional(pool)
+    .await
+}

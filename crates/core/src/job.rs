@@ -72,15 +72,27 @@ impl NewJob {
 }
 
 impl Job {
-    pub fn get_job_id(&self) -> &JobId {
+    pub fn get_id(&self) -> &JobId {
         &self.id
     }
 
-    pub fn get_job_type(&self) -> &str {
+    pub fn get_type(&self) -> &str {
         &self.job_type
     }
 
-    pub fn get_gob_status(&self) -> &JobStatus {
+    pub fn get_status(&self) -> &JobStatus {
         &self.status
+    }
+
+    pub fn get_attempts(&self) -> i32 {
+        self.attempts
+    }
+
+    pub fn get_locked_by(&self) -> Option<&str> {
+        self.locked_by.as_deref()
+    }
+
+    pub fn get_locked_until(&self) -> Option<DateTime<Utc>> {
+        self.locked_until
     }
 }

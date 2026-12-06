@@ -1,5 +1,5 @@
 use job_core::job::{JobId, JobStatus, NewJob};
-use job_storage::job::{get_job_by_id, get_jobs_by_status, insert_job};
+use job_storage::job::{claim_next_job, get_job_by_id, get_jobs_by_status, insert_job};
 use serde_json::json;
 use sqlx::PgPool;
 use sqlx::types::Uuid;
@@ -50,8 +50,8 @@ async fn test_get_job_by_id(pool: PgPool) {
 
     let job = get_job_by_id(&pool, &job_id).await.unwrap().unwrap();
 
-    assert_eq!(job.get_job_id().as_uuid(), job_id.as_uuid());
-    assert_eq!(job.get_job_type(), "SEND_EMAIL");
+    assert_eq!(job.get_id().as_uuid(), job_id.as_uuid());
+    assert_eq!(job.get_type(), "SEND_EMAIL");
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -94,6 +94,34 @@ async fn test_get_jobs_by_status(pool: PgPool) {
     assert!(
         result
             .iter()
-            .all(|job| job.get_gob_status() == &JobStatus::Pending)
+            .all(|job| job.get_status() == &JobStatus::Pending)
     );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_claim_next_job(pool: PgPool) {
+    let new_job = NewJob::new(
+        "SEND_EMAIL".to_string(),
+        json!({
+            "to": "test@example.com"
+        }),
+        3,
+    );
+
+    let job_id = insert_job(&pool, &new_job).await.unwrap();
+
+    let claimed_job = claim_next_job(&pool, "worker-1", 60)
+        .await
+        .unwrap()
+        .expect("Job should be claimed");
+
+    assert_eq!(claimed_job.get_id().as_uuid(), job_id.as_uuid());
+    assert!(matches!(claimed_job.get_status(), JobStatus::Running));
+    assert_eq!(claimed_job.get_attempts(), 1);
+    assert_eq!(claimed_job.get_locked_by(), Some("worker-1"));
+    assert!(claimed_job.get_locked_until().is_some());
+
+    let second_claim = claim_next_job(&pool, "worker-2", 60).await.unwrap();
+
+    assert!(second_claim.is_none());
 }

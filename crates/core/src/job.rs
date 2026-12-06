@@ -98,4 +98,12 @@ impl Job {
     pub fn get_completed_at(&self) -> Option<DateTime<Utc>> {
         self.completed_at
     }
+
+    pub fn get_available_at(&self) -> DateTime<Utc> {
+        self.available_at
+    }
+
+    pub fn get_last_error(&self) -> Option<&str> {
+        self.last_error.as_deref()
+    }
 }

@@ -159,3 +159,46 @@ pub async fn mark_job_succeeded(
 
     Ok(result.rows_affected() == 1)
 }
+
+pub async fn mark_job_failed(
+    pool: &PgPool,
+    job_id: &JobId,
+    worker_id: &str,
+    error: &str,
+    retry_delay_seconds: i32,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(
+        r#"
+            UPDATE jobs
+            SET
+                status = CASE
+                    WHEN attempts < max_attempts THEN 'PENDING'
+                    ELSE 'FAILED'
+                END,
+                available_at = CASE
+                    WHEN attempts < max_attempts THEN NOW() + make_interval(secs => $3)
+                    ELSE available_at
+                END,
+                last_error = $4,
+                locked_by = NULL,
+                locked_until = NULL,
+                updated_at = NOW(),
+                completed_at = CASE
+                    WHEN attempts < max_attempts THEN NULL
+                    ELSE NOW()
+                END
+            WHERE id = $1
+                AND locked_by = $2
+                AND status = 'RUNNING'
+
+        "#,
+    )
+    .bind(job_id)
+    .bind(worker_id)
+    .bind(retry_delay_seconds)
+    .bind(error)
+    .execute(pool)
+    .await?;
+
+    Ok(result.rows_affected() == 1)
+}

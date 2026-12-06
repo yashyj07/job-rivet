@@ -1,10 +1,11 @@
 use job_core::job::{JobId, JobStatus, NewJob};
 use job_storage::job::{
-    claim_next_job, get_job_by_id, get_jobs_by_status, insert_job, mark_job_succeeded,
+    claim_next_job, get_job_by_id, get_jobs_by_status, insert_job, mark_job_failed,
+    mark_job_succeeded,
 };
 use serde_json::json;
 use sqlx::PgPool;
-use sqlx::types::Uuid;
+use sqlx::types::{Uuid, chrono};
 
 #[sqlx::test(migrations = "./migrations")]
 async fn test_insert_job(pool: PgPool) {
@@ -160,6 +161,71 @@ async fn test_mark_job_succeeded(pool: PgPool) {
 
     assert!(matches!(job.get_status(), JobStatus::Succeeded));
     assert!(job.get_completed_at().is_some());
+    assert!(job.get_locked_by().is_none());
+    assert!(job.get_locked_until().is_none());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_mark_job_failed_with_retry(pool: PgPool) {
+    let new_job = NewJob::new(
+        "SEND_EMAIL".to_string(),
+        json!({
+            "to": "test@example.com"
+        }),
+        3,
+    );
+
+    let job_id = insert_job(&pool, &new_job).await.unwrap();
+
+    claim_next_job(&pool, "worker-1", 60)
+        .await
+        .unwrap()
+        .expect("Job should be claimed");
+
+    let updated = mark_job_failed(&pool, &job_id, "worker-1", "SMTP unavailable", 30)
+        .await
+        .unwrap();
+
+    assert!(updated);
+
+    let job = get_job_by_id(&pool, &job_id).await.unwrap().unwrap();
+
+    assert!(matches!(job.get_status(), JobStatus::Pending));
+    assert_eq!(job.get_last_error(), Some("SMTP unavailable"));
+    assert!(job.get_locked_by().is_none());
+    assert!(job.get_locked_until().is_none());
+    assert!(job.get_available_at() > chrono::Utc::now());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_mark_job_failed_after_max_attempts(pool: PgPool) {
+    let new_job = NewJob::new(
+        "SEND_EMAIL".to_string(),
+        json!({
+            "to": "test@example.com"
+        }),
+        1,
+    );
+
+    let job_id = insert_job(&pool, &new_job).await.unwrap();
+
+    claim_next_job(&pool, "worker-1", 60)
+        .await
+        .unwrap()
+        .expect("Job should be claimed");
+
+    let updated = mark_job_failed(&pool, &job_id, "worker-1", "SMTP unavailable", 30)
+        .await
+        .unwrap();
+
+    assert!(updated);
+
+    let job = get_job_by_id(&pool, &job_id).await.unwrap().unwrap();
+
+    assert!(matches!(job.get_status(), JobStatus::Failed));
+    assert_eq!(job.get_attempts(), 1);
+    assert!(job.get_completed_at().is_some());
+    assert_eq!(job.get_last_error().as_deref(), Some("SMTP unavailable"));
     assert!(job.get_locked_by().is_none());
     assert!(job.get_locked_until().is_none());
 }

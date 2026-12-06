@@ -202,3 +202,30 @@ pub async fn mark_job_failed(
 
     Ok(result.rows_affected() == 1)
 }
+
+pub async fn recover_expired_jobs(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let result = sqlx::query(
+        r#"
+        UPDATE jobs
+        SET
+            status = CASE
+                WHEN attempts < max_attempts THEN 'PENDING'
+                ELSE 'FAILED'
+            END,
+            completed_at = CASE
+                WHEN attempts < max_attempts THEN NULL
+                ELSE NOW()
+            END,
+            locked_by = NULL,
+            locked_until = NULL,
+            last_error = COALESCE(last_error, 'Job lease expired (worker timeout)'),
+            updated_at = NOW()
+        WHERE status = 'RUNNING'
+          AND locked_until < NOW()
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    Ok(result.rows_affected())
+}

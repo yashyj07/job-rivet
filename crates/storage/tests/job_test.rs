@@ -53,8 +53,8 @@ async fn test_get_job_by_id(pool: PgPool) {
 
     let job = get_job_by_id(&pool, &job_id).await.unwrap().unwrap();
 
-    assert_eq!(job.get_id().as_uuid(), job_id.as_uuid());
-    assert_eq!(job.get_type(), "SEND_EMAIL");
+    assert_eq!(job.id.as_uuid(), job_id.as_uuid());
+    assert_eq!(job.job_type, "SEND_EMAIL");
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -94,11 +94,7 @@ async fn test_get_jobs_by_status(pool: PgPool) {
 
     assert_eq!(result.len(), 3);
 
-    assert!(
-        result
-            .iter()
-            .all(|job| job.get_status() == &JobStatus::Pending)
-    );
+    assert!(result.iter().all(|job| job.status == JobStatus::Pending));
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -118,11 +114,11 @@ async fn test_claim_next_job(pool: PgPool) {
         .unwrap()
         .expect("Job should be claimed");
 
-    assert_eq!(claimed_job.get_id().as_uuid(), job_id.as_uuid());
-    assert!(matches!(claimed_job.get_status(), JobStatus::Running));
-    assert_eq!(claimed_job.get_attempts(), 1);
-    assert_eq!(claimed_job.get_locked_by(), Some("worker-1"));
-    assert!(claimed_job.get_locked_until().is_some());
+    assert_eq!(claimed_job.id.as_uuid(), job_id.as_uuid());
+    assert!(matches!(claimed_job.status, JobStatus::Running));
+    assert_eq!(claimed_job.attempts, 1);
+    assert_eq!(claimed_job.locked_by, Some("worker-1".to_string()));
+    assert!(claimed_job.locked_until.is_some());
 
     let second_claim = claim_next_job(&pool, "worker-2", 60).await.unwrap();
 
@@ -147,7 +143,7 @@ async fn test_mark_job_succeeded(pool: PgPool) {
         .unwrap()
         .expect("Job should be claimed");
 
-    assert_eq!(claimed_job.get_id().as_uuid(), job_id.as_uuid());
+    assert_eq!(claimed_job.id.as_uuid(), job_id.as_uuid());
 
     // Mark it successful.
     let updated = mark_job_succeeded(&pool, &job_id, "worker-1")
@@ -159,10 +155,10 @@ async fn test_mark_job_succeeded(pool: PgPool) {
     // Verify final state.
     let job = get_job_by_id(&pool, &job_id).await.unwrap().unwrap();
 
-    assert!(matches!(job.get_status(), JobStatus::Succeeded));
-    assert!(job.get_completed_at().is_some());
-    assert!(job.get_locked_by().is_none());
-    assert!(job.get_locked_until().is_none());
+    assert!(matches!(job.status, JobStatus::Succeeded));
+    assert!(job.completed_at.is_some());
+    assert!(job.locked_by.is_none());
+    assert!(job.locked_until.is_none());
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -190,11 +186,11 @@ async fn test_mark_job_failed_with_retry(pool: PgPool) {
 
     let job = get_job_by_id(&pool, &job_id).await.unwrap().unwrap();
 
-    assert!(matches!(job.get_status(), JobStatus::Pending));
-    assert_eq!(job.get_last_error(), Some("SMTP unavailable"));
-    assert!(job.get_locked_by().is_none());
-    assert!(job.get_locked_until().is_none());
-    assert!(job.get_available_at() > chrono::Utc::now());
+    assert!(matches!(job.status, JobStatus::Pending));
+    assert_eq!(job.last_error, Some("SMTP unavailable".to_string()));
+    assert!(job.locked_by.is_none());
+    assert!(job.locked_until.is_none());
+    assert!(job.available_at > chrono::Utc::now());
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -222,12 +218,12 @@ async fn test_mark_job_failed_after_max_attempts(pool: PgPool) {
 
     let job = get_job_by_id(&pool, &job_id).await.unwrap().unwrap();
 
-    assert!(matches!(job.get_status(), JobStatus::Failed));
-    assert_eq!(job.get_attempts(), 1);
-    assert!(job.get_completed_at().is_some());
-    assert_eq!(job.get_last_error().as_deref(), Some("SMTP unavailable"));
-    assert!(job.get_locked_by().is_none());
-    assert!(job.get_locked_until().is_none());
+    assert!(matches!(job.status, JobStatus::Failed));
+    assert_eq!(job.attempts, 1);
+    assert!(job.completed_at.is_some());
+    assert_eq!(job.last_error.as_deref(), Some("SMTP unavailable"));
+    assert!(job.locked_by.is_none());
+    assert!(job.locked_until.is_none());
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -279,34 +275,34 @@ async fn test_recover_expired_jobs(pool: PgPool) {
 
     // Verify 1: Retriable job is back to PENDING
     let job1 = get_job_by_id(&pool, &retriable_id).await.unwrap().unwrap();
-    assert!(matches!(job1.get_status(), JobStatus::Pending));
-    assert_eq!(job1.get_attempts(), 1);
-    assert!(job1.get_completed_at().is_none());
+    assert!(matches!(job1.status, JobStatus::Pending));
+    assert_eq!(job1.attempts, 1);
+    assert!(job1.completed_at.is_none());
     assert_eq!(
-        job1.get_last_error().as_deref(),
+        job1.last_error.as_deref(),
         Some("Job lease expired (worker timeout)")
     );
-    assert!(job1.get_locked_by().is_none());
-    assert!(job1.get_locked_until().is_none());
+    assert!(job1.locked_by.is_none());
+    assert!(job1.locked_until.is_none());
 
     // Verify 2: Exhausted job is marked FAILED with completed_at populated
     let job2 = get_job_by_id(&pool, &exhausted_id).await.unwrap().unwrap();
-    assert!(matches!(job2.get_status(), JobStatus::Failed));
-    assert_eq!(job2.get_attempts(), 1);
-    assert!(job2.get_completed_at().is_some());
+    assert!(matches!(job2.status, JobStatus::Failed));
+    assert_eq!(job2.attempts, 1);
+    assert!(job2.completed_at.is_some());
     assert_eq!(
-        job2.get_last_error().as_deref(),
+        job2.last_error.as_deref(),
         Some("Job lease expired (worker timeout)")
     );
-    assert!(job2.get_locked_by().is_none());
-    assert!(job2.get_locked_until().is_none());
+    assert!(job2.locked_by.is_none());
+    assert!(job2.locked_until.is_none());
 
     // Verify 3: Non-expired job is completely untouched
     let job3 = get_job_by_id(&pool, &active_id).await.unwrap().unwrap();
-    assert!(matches!(job3.get_status(), JobStatus::Running));
-    assert_eq!(job3.get_attempts(), 1);
-    assert!(job3.get_completed_at().is_none());
-    assert!(job3.get_last_error().is_none());
-    assert_eq!(job3.get_locked_by().as_deref(), Some("worker-3"));
-    assert!(job3.get_locked_until().is_some());
+    assert!(matches!(job3.status, JobStatus::Running));
+    assert_eq!(job3.attempts, 1);
+    assert!(job3.completed_at.is_none());
+    assert!(job3.last_error.is_none());
+    assert_eq!(job3.locked_by.as_deref(), Some("worker-3"));
+    assert!(job3.locked_until.is_some());
 }

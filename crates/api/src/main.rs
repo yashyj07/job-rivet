@@ -1,3 +1,4 @@
+mod dto;
 mod handlers;
 mod state;
 
@@ -8,7 +9,7 @@ use axum::{
 use job_storage::create_pool;
 
 use crate::{
-    handlers::{create_job, health, root},
+    handlers::{create_job, get_job, health, root},
     state::AppState,
 };
 
@@ -28,6 +29,7 @@ async fn main() {
         .route("/", get(root))
         .route("/jobs", post(create_job))
         .route("/health", get(health))
+        .route("/jobs/{id}", get(get_job))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000")

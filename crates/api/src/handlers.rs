@@ -1,10 +1,15 @@
-use axum::{Json, extract::State, http::StatusCode};
-use job_core::job::NewJob;
-use job_storage::job::insert_job;
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
+use job_core::job::{JobId, NewJob};
+use job_storage::job::{get_job_by_id, insert_job};
 use serde::Deserialize;
 use serde_json::Value;
+use sqlx::types::Uuid;
 
-use crate::state::AppState;
+use crate::{dto::JobResponse, state::AppState};
 
 pub async fn health(State(state): State<AppState>) -> String {
     match sqlx::query("SELECT 1").execute(&state.db).await {
@@ -41,4 +46,18 @@ pub async fn create_job(
             "status": "PENDING"
         })),
     ))
+}
+
+pub async fn get_job(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<(StatusCode, Json<JobResponse>), StatusCode> {
+    let uuid = Uuid::parse_str(&id).map_err(|_| StatusCode::BAD_REQUEST)?;
+
+    let job = get_job_by_id(&state.db, &JobId::from_uuid(uuid))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+
+    Ok((StatusCode::OK, Json(JobResponse::from(job))))
 }

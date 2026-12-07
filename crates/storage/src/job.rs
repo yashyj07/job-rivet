@@ -1,5 +1,3 @@
-use std::result;
-
 use job_core::job::{Job, JobId, JobStatus, NewJob};
 use sqlx::PgPool;
 
@@ -12,9 +10,9 @@ pub async fn insert_job(pool: &PgPool, new_job: &NewJob) -> Result<JobId, sqlx::
             VALUES ($1, $2, $3, $4)"#,
     )
     .bind(job_id.as_uuid())
-    .bind(new_job.get_job_type())
-    .bind(new_job.get_payload())
-    .bind(new_job.get_max_attempts() as i32)
+    .bind(&new_job.job_type)
+    .bind(&new_job.payload)
+    .bind(new_job.max_attempts as i32)
     .execute(pool)
     .await?;
 

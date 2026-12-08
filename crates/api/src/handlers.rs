@@ -33,6 +33,16 @@ pub async fn create_job(
     State(state): State<AppState>,
     Json(request): Json<CreatJobRequest>,
 ) -> Result<(StatusCode, Json<Value>), AppError> {
+    if request.job_type.trim().is_empty() {
+        return Err(AppError::InvalidRequest("Job type cannot be empty"));
+    }
+
+    if request.max_attempts == 0 {
+        return Err(AppError::InvalidRequest(
+            "Max attempts must be greater than zero",
+        ));
+    }
+
     let new_job = NewJob::new(request.job_type, request.payload, request.max_attempts);
 
     let job_id = insert_job(&state.db, &new_job).await?;

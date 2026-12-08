@@ -1,4 +1,5 @@
 mod dto;
+mod errors;
 mod handlers;
 mod state;
 

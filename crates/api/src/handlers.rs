@@ -9,7 +9,14 @@ use serde::Deserialize;
 use serde_json::Value;
 use sqlx::types::Uuid;
 
-use crate::{dto::JobResponse, state::AppState};
+use crate::{dto::JobResponse, errors::AppError, state::AppState};
+
+#[derive(Deserialize)]
+pub struct CreatJobRequest {
+    job_type: String,
+    payload: serde_json::Value,
+    max_attempts: u32,
+}
 
 pub async fn health(State(state): State<AppState>) -> String {
     match sqlx::query("SELECT 1").execute(&state.db).await {
@@ -22,22 +29,13 @@ pub async fn root() -> &'static str {
     "JobRivet API is running!"
 }
 
-#[derive(Deserialize)]
-pub struct CreatJobRequest {
-    job_type: String,
-    payload: serde_json::Value,
-    max_attempts: u32,
-}
-
 pub async fn create_job(
     State(state): State<AppState>,
     Json(request): Json<CreatJobRequest>,
-) -> Result<(StatusCode, Json<Value>), StatusCode> {
+) -> Result<(StatusCode, Json<Value>), AppError> {
     let new_job = NewJob::new(request.job_type, request.payload, request.max_attempts);
 
-    let job_id = insert_job(&state.db, &new_job)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let job_id = insert_job(&state.db, &new_job).await?;
 
     Ok((
         StatusCode::CREATED,
@@ -51,13 +49,12 @@ pub async fn create_job(
 pub async fn get_job(
     State(state): State<AppState>,
     Path(id): Path<String>,
-) -> Result<(StatusCode, Json<JobResponse>), StatusCode> {
-    let uuid = Uuid::parse_str(&id).map_err(|_| StatusCode::BAD_REQUEST)?;
+) -> Result<(StatusCode, Json<JobResponse>), AppError> {
+    let uuid = Uuid::parse_str(&id)?;
 
     let job = get_job_by_id(&state.db, &JobId::from_uuid(uuid))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .ok_or(StatusCode::NOT_FOUND)?;
+        .await?
+        .ok_or(AppError::NotFound)?;
 
     Ok((StatusCode::OK, Json(JobResponse::from(job))))
 }

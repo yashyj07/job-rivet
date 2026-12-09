@@ -772,7 +772,9 @@ dependencies = [
 name = "job-worker"
 version = "0.1.0"
 dependencies = [
+ "dotenvy",
  "job-core",
+ "job-storage",
  "tokio",
  "tracing",
 ]

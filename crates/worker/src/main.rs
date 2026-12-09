@@ -1,4 +1,8 @@
+mod worker;
+
 use job_storage::create_pool;
+
+use crate::worker::run_worker;
 
 #[tokio::main]
 async fn main() {
@@ -10,5 +14,7 @@ async fn main() {
         .await
         .expect("Failed to connect to database");
 
-    println!("JobRivet worker connected to postgres PostgreSQL!")
+    println!("JobRivet worker started!");
+
+    run_worker(db).await;
 }

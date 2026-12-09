@@ -9,3 +9,4 @@ job-storage = { path = "../storage"}
 tokio.workspace = true
 tracing.workspace = true
 dotenvy.workspace = true
+sqlx.workspace = true

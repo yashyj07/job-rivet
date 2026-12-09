@@ -775,6 +775,7 @@ dependencies = [
  "dotenvy",
  "job-core",
  "job-storage",
+ "sqlx",
  "tokio",
  "tracing",
 ]

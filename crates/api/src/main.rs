@@ -1,12 +1,8 @@
-mod app;
-mod dto;
-mod errors;
-mod handlers;
-mod state;
-
 use job_storage::create_pool;
 
-use crate::{app::create_router, state::AppState};
+// use crate::{lib::create_router, state::AppState};
+use job_api::create_router;
+use job_api::state::AppState;
 
 #[tokio::main]
 async fn main() {

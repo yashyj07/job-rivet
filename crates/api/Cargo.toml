@@ -13,3 +13,5 @@ serde_json.workspace = true
 tracing.workspace = true
 dotenvy.workspace = true
 sqlx.workspace = true
+tower.workspace = true
+http-body-util.workspace = true

@@ -18,3 +18,5 @@ chrono = { version = "0.4", features = ["serde"] }
 tracing = "0.1"
 axum = "0.8"
 dotenvy = "0.15"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

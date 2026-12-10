@@ -219,7 +219,7 @@ pub async fn recover_expired_jobs(pool: &PgPool) -> Result<u64, sqlx::Error> {
             last_error = COALESCE(last_error, 'Job lease expired (worker timeout)'),
             updated_at = NOW()
         WHERE status = 'RUNNING'
-          AND locked_until < NOW()
+          AND (locked_until IS NULL OR locked_until < NOW())
         "#,
     )
     .execute(pool)

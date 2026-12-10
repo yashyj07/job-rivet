@@ -1,3 +1,4 @@
+mod handlers;
 mod worker;
 
 use job_storage::create_pool;

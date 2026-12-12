@@ -227,3 +227,31 @@ pub async fn recover_expired_jobs(pool: &PgPool) -> Result<u64, sqlx::Error> {
 
     Ok(result.rows_affected())
 }
+
+pub async fn renew_job_lease(
+    pool: &PgPool,
+    job_id: &JobId,
+    worker_id: &str,
+    lease_seconds: i32,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(
+        r#"
+            UPDATE jobs
+            SET
+                locked_until = NOW() + make_interval(secs => $3),
+                updated_at = NOW()
+            WHERE
+                id = $1
+                AND status = 'RUNNING'
+                AND locked_by = $2
+                AND locked_until > NOW()
+        "#,
+    )
+    .bind(job_id)
+    .bind(worker_id)
+    .bind(lease_seconds)
+    .execute(pool)
+    .await?;
+
+    Ok(result.rows_affected() == 1)
+}

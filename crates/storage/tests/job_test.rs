@@ -1,11 +1,12 @@
+use chrono::{Duration, Utc};
 use job_core::job::{JobId, JobStatus, NewJob};
 use job_storage::job::{
     claim_next_job, get_job_by_id, get_jobs_by_status, insert_job, mark_job_failed,
-    mark_job_succeeded, recover_expired_jobs,
+    mark_job_succeeded, recover_expired_jobs, renew_job_lease,
 };
 use serde_json::json;
 use sqlx::PgPool;
-use sqlx::types::{Uuid, chrono};
+use sqlx::types::Uuid;
 
 #[sqlx::test(migrations = "./migrations")]
 async fn test_insert_job(pool: PgPool) {
@@ -305,4 +306,145 @@ async fn test_recover_expired_jobs(pool: PgPool) {
     assert!(job3.last_error.is_none());
     assert_eq!(job3.locked_by.as_deref(), Some("worker-3"));
     assert!(job3.locked_until.is_some());
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_renew_job_lease_success(pool: PgPool) {
+    let new_job = NewJob::new("SEND_EMAIL".to_string(), json!({"to": "a@b.com"}), 3);
+    let job_id = insert_job(&pool, &new_job).await.unwrap();
+
+    // Put job into RUNNING state with a short active lease (10s)
+    let initial_locked_until = Utc::now() + Duration::seconds(10);
+    sqlx::query!(
+        r#"
+        UPDATE jobs
+        SET status = 'RUNNING', locked_by = 'worker-1', locked_until = $2
+        WHERE id = $1
+        "#,
+        job_id.as_uuid(),
+        initial_locked_until
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Renew lease for 60 seconds
+    let renewed = renew_job_lease(&pool, &job_id, "worker-1", 60)
+        .await
+        .expect("Query failed");
+
+    assert!(renewed, "Expected active lease to be renewed");
+
+    // Verify locked_until was pushed forward
+    let row = sqlx::query!(
+        "SELECT locked_until FROM jobs WHERE id = $1",
+        job_id.as_uuid()
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let new_locked_until = row.locked_until.expect("locked_until should not be NULL");
+    assert!(
+        new_locked_until > initial_locked_until + Duration::seconds(30),
+        "Expected locked_until ({new_locked_until}) to be extended well past initial ({initial_locked_until})"
+    );
+
+    pool.close().await;
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_renew_job_lease_fails_for_wrong_worker(pool: PgPool) {
+    let new_job = NewJob::new("SEND_EMAIL".to_string(), json!({}), 3);
+    let job_id = insert_job(&pool, &new_job).await.unwrap();
+
+    let initial_locked_until = Utc::now() + Duration::seconds(30);
+    sqlx::query!(
+        r#"
+        UPDATE jobs
+        SET status = 'RUNNING', locked_by = 'worker-1', locked_until = $2
+        WHERE id = $1
+        "#,
+        job_id.as_uuid(),
+        initial_locked_until
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Different worker attempts to renew
+    let renewed = renew_job_lease(&pool, &job_id, "worker-2", 60)
+        .await
+        .expect("Query failed");
+
+    assert!(!renewed, "Should not renew lease owned by another worker");
+
+    pool.close().await;
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_renew_job_lease_fails_when_expired_or_null(pool: PgPool) {
+    let job_expired = insert_job(&pool, &NewJob::new("JOB_A".to_string(), json!({}), 3))
+        .await
+        .unwrap();
+    let job_null = insert_job(&pool, &NewJob::new("JOB_B".to_string(), json!({}), 3))
+        .await
+        .unwrap();
+
+    // 1. Expired lease (in the past)
+    sqlx::query!(
+        r#"
+        UPDATE jobs
+        SET status = 'RUNNING', locked_by = 'worker-1', locked_until = $2
+        WHERE id = $1
+        "#,
+        job_expired.as_uuid(),
+        Utc::now() - Duration::seconds(5)
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // 2. Corrupted state where locked_until is NULL
+    sqlx::query!(
+        r#"
+        UPDATE jobs
+        SET status = 'RUNNING', locked_by = 'worker-1', locked_until = NULL
+        WHERE id = $1
+        "#,
+        job_null.as_uuid()
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let renewed_expired = renew_job_lease(&pool, &job_expired, "worker-1", 60)
+        .await
+        .unwrap();
+    let renewed_null = renew_job_lease(&pool, &job_null, "worker-1", 60)
+        .await
+        .unwrap();
+
+    assert!(
+        !renewed_expired,
+        "Should not renew an already expired lease"
+    );
+    assert!(!renewed_null, "Should not renew when locked_until is NULL");
+
+    pool.close().await;
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn test_renew_job_lease_fails_when_not_running(pool: PgPool) {
+    let new_job = NewJob::new("SEND_EMAIL".to_string(), json!({}), 3);
+    let job_id = insert_job(&pool, &new_job).await.unwrap();
+
+    // Job is still 'PENDING'
+    let renewed = renew_job_lease(&pool, &job_id, "worker-1", 60)
+        .await
+        .unwrap();
+
+    assert!(!renewed, "Should not renew a job that is not RUNNING");
+
+    pool.close().await;
 }

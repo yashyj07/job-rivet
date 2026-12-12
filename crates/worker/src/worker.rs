@@ -1,10 +1,12 @@
 use std::time::Duration;
 
 use job_core::job::Job;
-use job_storage::job::{claim_next_job, mark_job_failed, mark_job_succeeded, recover_expired_jobs};
+use job_storage::job::{
+    claim_next_job, mark_job_failed, mark_job_succeeded, recover_expired_jobs, renew_job_lease,
+};
 use sqlx::{PgPool, types::uuid};
 use tokio::task::JoinSet;
-use tokio::time::sleep;
+use tokio::time::{interval, sleep};
 
 use crate::handlers;
 
@@ -74,7 +76,46 @@ pub async fn run_worker(pool: PgPool) {
 }
 
 async fn process_job(pool: PgPool, job: Job, worker_id: String) {
-    match handlers::execute_job(&job).await {
+    let execution = handlers::execute_job(&job);
+    tokio::pin!(execution);
+
+    let mut heartbeat = interval(Duration::from_secs(10));
+
+    heartbeat.tick().await;
+
+    let execution_result = loop {
+        tokio::select! {
+            result = &mut execution => {
+                break Some(result);
+            }
+
+            _ = heartbeat.tick() => {
+                match renew_job_lease(
+                    &pool,
+                    &job.id,
+                    &worker_id,
+                    30,
+                ).await {
+                    Ok(true) => {
+                        println!("Lease renewed for job: {}", &job.id.as_uuid());
+                    }
+                    Ok(false) => {
+                        eprintln!("Lease lost for job: {}", &job.id.as_uuid());
+                        break None;
+                    }
+                    Err(error) => {
+                        eprintln!("Heartbeat failed: {error}");
+                    }
+                }
+            }
+        }
+    };
+
+    let Some(execution_result) = execution_result else {
+        return;
+    };
+
+    match execution_result {
         Ok(()) => {
             match mark_job_succeeded(&pool, &job.id, &worker_id).await {
                 Ok(true) => println!("Job completed successfully"),

@@ -104,7 +104,8 @@ async fn process_job(pool: PgPool, job: Job, worker_id: String) {
                         break None;
                     }
                     Err(error) => {
-                        eprintln!("Heartbeat failed: {error}");
+                        eprintln!("Heartbeat failed for job {}: {}", &job.id.as_uuid(), error );
+                        break None;
                     }
                 }
             }

@@ -14,10 +14,10 @@ pub async fn send_email(job: &Job) -> Result<(), String> {
         .and_then(|value| value.as_str())
         .ok_or("Missing recipient in email payload")?;
 
-    println!("Sending emali to {}", recipient);
+    println!("Sending email to {}", recipient);
 
     // Simulate email processing
-    tokio::time::sleep(tokio::time::Duration::from_secs(2)).await;
+    tokio::time::sleep(tokio::time::Duration::from_secs(45)).await;
 
     println!("Email sent successfully!");
 

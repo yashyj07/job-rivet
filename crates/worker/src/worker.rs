@@ -76,7 +76,7 @@ pub async fn run_worker(pool: PgPool) {
 }
 
 async fn process_job(pool: PgPool, job: Job, worker_id: String) {
-    let execution = handlers::execute_job(&job);
+    let execution = handlers::execute_job(&pool, &job);
     tokio::pin!(execution);
 
     let mut heartbeat = interval(Duration::from_secs(10));
@@ -126,14 +126,10 @@ async fn process_job(pool: PgPool, job: Job, worker_id: String) {
 
             println!("Job execution completed.")
         }
-        Err(error) => {
-            match mark_job_failed(&pool, &job.id, &worker_id, &error, 5).await {
-                Ok(true) => println!("Job execution failed: {error}"),
-                Ok(false) => println!("Could not mark job as failed"),
-                Err(db_error) => eprintln!("Failed to update job: {db_error}"),
-            }
-
-            println!("Job execution failed: {}", error)
-        }
+        Err(error) => match mark_job_failed(&pool, &job.id, &worker_id, &error, 5).await {
+            Ok(true) => println!("Job execution failed: {error}"),
+            Ok(false) => println!("Could not mark job as failed"),
+            Err(db_error) => eprintln!("Failed to update job: {db_error}"),
+        },
     }
 }
